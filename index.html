@@ -1,0 +1,473 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231e293b'/%3E%3Cpolygon points='16,4 26,16 16,28 6,16' fill='%2338bdf8'/%3E%3Cpolygon points='16,9 21,16 16,23 11,16' fill='%23e0f2fe'/%3E%3C/svg%3E"
+    />
+    <title>Bastion Grid - Tower Defense</title>
+    <style>
+      :root {
+        --accent: #22d3ee;
+        --panel-bg: rgba(15, 23, 42, 0.78);
+        --panel-border: rgba(148, 163, 184, 0.28);
+        --text-main: #f8fafc;
+        --text-muted: #cbd5e1;
+      }
+
+      * {
+        box-sizing: border-box;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+
+      html,
+      body {
+        width: 100vw;
+        height: 100dvh;
+        margin: 0;
+        padding: 0;
+        overflow: hidden;
+        background: #8fb4cf;
+        color: var(--text-main);
+        font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+          Roboto, sans-serif;
+      }
+
+      #app {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+      }
+
+      #canvas-mount {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+      }
+
+      .hud-layer {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        padding: 12px 14px;
+      }
+
+      .hud-top {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+
+      .stat-bar,
+      .control-bar,
+      .tower-bar,
+      .inspector-bar {
+        pointer-events: auto;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        background: var(--panel-bg);
+        border: 1px solid var(--panel-border);
+        border-radius: 12px;
+        padding: 7px 11px;
+        backdrop-filter: blur(8px);
+        box-shadow: 0 8px 22px rgba(15, 23, 42, 0.26);
+      }
+
+      .stat-pill {
+        display: flex;
+        align-items: baseline;
+        gap: 5px;
+        padding: 2px 6px;
+        border-radius: 8px;
+        background: rgba(30, 41, 59, 0.6);
+      }
+
+      .stat-label {
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: #94a3b8;
+      }
+
+      .stat-value {
+        font-size: 15px;
+        font-weight: 800;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .val-wave {
+        color: #7dd3fc;
+      }
+      .val-lives {
+        color: #fb7185;
+      }
+      .val-gold {
+        color: #fbbf24;
+      }
+      .val-score {
+        color: #f8fafc;
+      }
+
+      .btn {
+        appearance: none;
+        border: 1px solid rgba(148, 163, 184, 0.32);
+        background: rgba(30, 41, 59, 0.85);
+        color: var(--text-main);
+        border-radius: 8px;
+        padding: 6px 10px;
+        font-size: 12px;
+        font-weight: 700;
+        cursor: pointer;
+        transition: transform 0.1s ease, background 0.15s ease, border-color 0.15s ease;
+        white-space: nowrap;
+      }
+
+      .btn:hover:not(:disabled) {
+        background: rgba(51, 65, 85, 0.95);
+        border-color: var(--accent);
+      }
+
+      .btn:active:not(:disabled) {
+        transform: translateY(1px);
+      }
+
+      .btn:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+
+      .btn-active {
+        background: rgba(14, 116, 144, 0.85);
+        border-color: #38bdf8;
+      }
+
+      .btn-accent {
+        background: linear-gradient(135deg, #0ea5e9, #0284c7);
+        border-color: #7dd3fc;
+        color: #ffffff;
+      }
+
+      .btn-accent:hover:not(:disabled) {
+        background: linear-gradient(135deg, #38bdf8, #0ea5e9);
+      }
+
+      .btn-danger {
+        background: rgba(159, 18, 57, 0.78);
+        border-color: #fb7185;
+      }
+
+      .hud-bottom {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .inspector-bar {
+        padding: 6px 12px;
+        gap: 10px;
+        font-size: 12px;
+      }
+
+      .inspector-bar.hidden {
+        display: none;
+      }
+
+      .inspector-title {
+        font-weight: 800;
+        color: #e2e8f0;
+      }
+
+      .inspector-meta {
+        color: #94a3b8;
+        font-weight: 600;
+      }
+
+      .tower-bar {
+        padding: 6px 8px;
+        gap: 8px;
+      }
+
+      .tower-card {
+        appearance: none;
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        border: 1px solid rgba(148, 163, 184, 0.3);
+        background: rgba(30, 41, 59, 0.82);
+        color: var(--text-main);
+        border-radius: 10px;
+        padding: 7px 11px;
+        cursor: pointer;
+        text-align: left;
+        transition: border-color 0.15s ease, transform 0.1s ease, background 0.15s ease;
+      }
+
+      .tower-card:hover {
+        background: rgba(51, 65, 85, 0.92);
+      }
+
+      .tower-card.selected {
+        border-color: var(--card-color, var(--accent));
+        box-shadow: 0 0 0 1px var(--card-color, var(--accent)),
+          0 4px 14px rgba(14, 165, 233, 0.25);
+        background: rgba(30, 41, 59, 0.96);
+      }
+
+      .tower-card.unaffordable {
+        opacity: 0.56;
+      }
+
+      .tower-swatch {
+        width: 12px;
+        height: 28px;
+        border-radius: 4px;
+        background: var(--card-color, #38bdf8);
+        flex-shrink: 0;
+      }
+
+      .tower-info {
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+      }
+
+      .tower-name {
+        font-size: 13px;
+        font-weight: 800;
+        display: flex;
+        align-items: center;
+        gap: 5px;
+      }
+
+      .kbd {
+        font-size: 10px;
+        font-weight: 800;
+        padding: 1px 4px;
+        border-radius: 4px;
+        background: rgba(15, 23, 42, 0.85);
+        color: #cbd5e1;
+        border: 1px solid rgba(148, 163, 184, 0.35);
+      }
+
+      .tower-cost {
+        font-size: 11px;
+        font-weight: 700;
+        color: #fbbf24;
+      }
+
+      .hint-strip {
+        font-size: 11px;
+        font-weight: 600;
+        color: rgba(248, 250, 252, 0.92);
+        background: rgba(15, 23, 42, 0.55);
+        border-radius: 999px;
+        padding: 3px 12px;
+        letter-spacing: 0.01em;
+      }
+
+      .toast {
+        position: absolute;
+        top: 66px;
+        left: 50%;
+        transform: translateX(-50%) translateY(-6px);
+        background: rgba(15, 23, 42, 0.82);
+        border: 1px solid rgba(56, 189, 248, 0.5);
+        color: #f8fafc;
+        border-radius: 999px;
+        padding: 6px 16px;
+        font-size: 13px;
+        font-weight: 800;
+        letter-spacing: 0.03em;
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.25s ease, transform 0.25s ease;
+      }
+
+      .toast.visible {
+        opacity: 1;
+        transform: translateX(-50%) translateY(0);
+      }
+
+      .overlay {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: rgba(15, 23, 42, 0.26);
+        pointer-events: auto;
+        z-index: 20;
+      }
+
+      .overlay.hidden {
+        display: none;
+      }
+
+      .overlay-card {
+        width: min(410px, calc(100vw - 32px));
+        background: rgba(15, 23, 42, 0.84);
+        border: 1px solid rgba(125, 211, 252, 0.42);
+        border-radius: 18px;
+        padding: 24px 26px;
+        text-align: center;
+        backdrop-filter: blur(12px);
+        box-shadow: 0 20px 50px rgba(15, 23, 42, 0.45);
+      }
+
+      .overlay-eyebrow {
+        font-size: 11px;
+        font-weight: 800;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: #38bdf8;
+        margin-bottom: 6px;
+      }
+
+      .overlay-title {
+        margin: 0;
+        font-size: 30px;
+        font-weight: 900;
+        letter-spacing: -0.02em;
+        color: #ffffff;
+      }
+
+      .overlay-subtitle {
+        margin: 8px 0 18px;
+        font-size: 14px;
+        line-height: 1.45;
+        color: #cbd5e1;
+      }
+
+      .overlay-actions {
+        display: flex;
+        justify-content: center;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+
+      .btn-lg {
+        padding: 11px 22px;
+        font-size: 14px;
+        border-radius: 10px;
+      }
+
+      .overlay-tips {
+        margin-top: 14px;
+        font-size: 12px;
+        color: #94a3b8;
+      }
+
+      @media (max-width: 640px) {
+        .hud-layer {
+          padding: 8px;
+        }
+        .stat-bar,
+        .control-bar {
+          padding: 5px 8px;
+          gap: 5px;
+        }
+        .stat-value {
+          font-size: 13px;
+        }
+        .tower-card {
+          padding: 6px 8px;
+          gap: 6px;
+        }
+        .tower-name {
+          font-size: 12px;
+        }
+        .hint-strip {
+          display: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app">
+      <div id="canvas-mount"></div>
+
+      <div class="hud-layer">
+        <div class="hud-top">
+          <div class="stat-bar" aria-label="Game stats">
+            <div class="stat-pill">
+              <span class="stat-label">Wave</span>
+              <span class="stat-value val-wave" id="stat-wave">1/5</span>
+            </div>
+            <div class="stat-pill">
+              <span class="stat-label">Lives</span>
+              <span class="stat-value val-lives" id="stat-lives">12</span>
+            </div>
+            <div class="stat-pill">
+              <span class="stat-label">Gold</span>
+              <span class="stat-value val-gold" id="stat-gold">140g</span>
+            </div>
+            <div class="stat-pill">
+              <span class="stat-label">Score</span>
+              <span class="stat-value val-score" id="stat-score">0</span>
+            </div>
+          </div>
+
+          <div class="control-bar" aria-label="Game controls">
+            <button class="btn btn-accent" id="btn-next-wave" type="button">Wave [N]</button>
+            <button class="btn" id="btn-speed" type="button">1x [F]</button>
+            <button class="btn" id="btn-pause" type="button">Pause [P]</button>
+            <button class="btn" id="btn-mute" type="button">Sound [M]</button>
+          </div>
+        </div>
+
+        <div class="toast" id="wave-toast" role="status" aria-live="polite"></div>
+
+        <div class="hud-bottom">
+          <div class="inspector-bar hidden" id="inspector-bar">
+            <span class="inspector-title" id="inspector-title">Pulse Turret Lv.1</span>
+            <span class="inspector-meta" id="inspector-meta">DMG 24 · RNG 3.2</span>
+            <button class="btn btn-accent" id="btn-upgrade" type="button">Upgrade [U]</button>
+            <button class="btn btn-danger" id="btn-sell" type="button">Sell [X]</button>
+          </div>
+
+          <div class="tower-bar" id="tower-bar" aria-label="Tower selection"></div>
+
+          <div class="hint-strip">
+            Click Pad or WASD/Arrows + Space: Build &amp; Upgrade · 1-3: Tower · N: Next Wave · F: 2x · R: Restart
+          </div>
+        </div>
+      </div>
+
+      <div class="overlay" id="overlay-screen">
+        <div class="overlay-card" id="overlay-card">
+          <div class="overlay-eyebrow" id="overlay-eyebrow">Tactical Tabletop Defense</div>
+          <h1 class="overlay-title" id="overlay-title">Bastion Grid</h1>
+          <p class="overlay-subtitle" id="overlay-subtitle">
+            Build Pulse, Frost, and Mortar towers across the sandstone bastion to defend the Core Crystal.
+          </p>
+          <div class="overlay-actions">
+            <button class="btn btn-accent btn-lg" id="btn-primary-action" type="button">
+              Deploy &amp; Play [Space]
+            </button>
+            <button class="btn btn-lg" id="btn-secondary-action" type="button" style="display: none">
+              Restart [R]
+            </button>
+          </div>
+          <div class="overlay-tips" id="overlay-tips">
+            Click anywhere or press Space / Enter to begin Wave 1
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

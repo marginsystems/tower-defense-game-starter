@@ -1,0 +1,8 @@
+{
+  "name": "Bastion Grid",
+  "tagline": "Tactical 3D tabletop tower defense",
+  "accentColor": "#22d3ee",
+  "startingGold": 140,
+  "startingLives": 12,
+  "enemySpeed": 1.0
+}
