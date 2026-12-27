@@ -9,7 +9,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "test": "node --test test/sim.test.ts",
+    "test": "node --test test/sim.test.ts test/mobile-tier.test.ts test/lifecycle.test.ts",
     "settings": "node settings.mjs",
     "start": "node serve.mjs"
   },

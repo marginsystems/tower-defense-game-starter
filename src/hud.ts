@@ -39,8 +39,10 @@ export class GameHud {
   private readonly overlayTips: HTMLElement;
 
   private readonly towerButtons = new Map<TowerType, HTMLButtonElement>();
+  private readonly cleanups: Array<() => void> = [];
   private toastTimeout: number | null = null;
   private lastMode: string | null = null;
+  private disposed = false;
 
   constructor(callbacks: HudCallbacks, gameName: string, tagline: string, accentColor: string) {
     document.documentElement.style.setProperty('--accent', accentColor);
@@ -74,27 +76,36 @@ export class GameHud {
 
     this.buildTowerButtons(callbacks.onSelectTower);
 
-    this.btnNextWave.addEventListener('click', () => callbacks.onNextWave());
-    this.btnSpeed.addEventListener('click', () => callbacks.onToggleSpeed());
-    this.btnPause.addEventListener('click', () => callbacks.onTogglePause());
-    this.btnMute.addEventListener('click', () => callbacks.onToggleMute());
-    this.btnUpgrade.addEventListener('click', () => callbacks.onUpgradeSelected());
-    this.btnSell.addEventListener('click', () => callbacks.onSellSelected());
-    this.btnPrimary.addEventListener('click', (e) => {
+    this.listen(this.btnNextWave, 'click', () => callbacks.onNextWave());
+    this.listen(this.btnSpeed, 'click', () => callbacks.onToggleSpeed());
+    this.listen(this.btnPause, 'click', () => callbacks.onTogglePause());
+    this.listen(this.btnMute, 'click', () => callbacks.onToggleMute());
+    this.listen(this.btnUpgrade, 'click', () => callbacks.onUpgradeSelected());
+    this.listen(this.btnSell, 'click', () => callbacks.onSellSelected());
+    this.listen(this.btnPrimary, 'click', (e) => {
       e.stopPropagation();
       callbacks.onStartOrPrimary();
     });
-    this.btnSecondary.addEventListener('click', (e) => {
+    this.listen(this.btnSecondary, 'click', (e) => {
       e.stopPropagation();
       callbacks.onRestart();
     });
 
     // Clicking anywhere on the start overlay starts gameplay right away
-    this.overlay.addEventListener('click', () => {
+    this.listen(this.overlay, 'click', () => {
       if (this.lastMode === 'title') {
         callbacks.onStartOrPrimary();
       }
     });
+  }
+
+  private listen(
+    target: EventTarget,
+    type: string,
+    listener: EventListenerOrEventListenerObject,
+  ): void {
+    target.addEventListener(type, listener);
+    this.cleanups.push(() => target.removeEventListener(type, listener));
   }
 
   private mustGet(id: string): HTMLElement {
@@ -119,13 +130,14 @@ export class GameHud {
           <span class="tower-cost">${def.cost}g</span>
         </span>
       `;
-      btn.addEventListener('click', () => onSelect(type));
+      this.listen(btn, 'click', () => onSelect(type));
       this.towerBar.appendChild(btn);
       this.towerButtons.set(type, btn);
     }
   }
 
   showToast(message: string): void {
+    if (this.disposed) return;
     this.toast.textContent = message;
     this.toast.classList.add('visible');
     if (this.toastTimeout !== null) {
@@ -135,6 +147,19 @@ export class GameHud {
       this.toast.classList.remove('visible');
       this.toastTimeout = null;
     }, 2200);
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    if (this.toastTimeout !== null) {
+      window.clearTimeout(this.toastTimeout);
+      this.toastTimeout = null;
+    }
+    for (const cleanup of this.cleanups) {
+      cleanup();
+    }
+    this.cleanups.length = 0;
   }
 
   sync(sim: BastionSim, muted: boolean): void {

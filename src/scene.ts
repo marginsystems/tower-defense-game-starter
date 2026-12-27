@@ -15,6 +15,11 @@ import {
   type PropKind,
   type TowerType,
 } from './config.ts';
+import {
+  clampPixelRatio,
+  resolveRenderTier,
+  type RenderTier,
+} from './mobile-tier.ts';
 import type { BastionSim, EnemyState, SimEvent, TowerState } from './sim.ts';
 import {
   createBuildPadTexture,
@@ -92,10 +97,114 @@ function simPosToWorld(x: number, z: number): { x: number; z: number } {
   };
 }
 
+export interface SceneDisposeExtras {
+  readonly geometries?: readonly THREE.BufferGeometry[];
+  readonly materials?: readonly THREE.Material[];
+  readonly textures?: readonly THREE.Texture[];
+}
+
+export interface WebGLRendererLike {
+  dispose(): void;
+  renderLists?: { dispose?: () => void };
+  getContext?: () => {
+    getExtension?: (name: string) => { loseContext?: () => void } | null;
+  } | null;
+}
+
+function collectMaterialTextures(
+  material: THREE.Material,
+  textures: Set<THREE.Texture>,
+): void {
+  const record = material as unknown as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    const value = record[key];
+    if (value instanceof THREE.Texture) {
+      textures.add(value);
+    }
+  }
+}
+
+export function disposeSceneResources(
+  scene: THREE.Scene,
+  extras: SceneDisposeExtras = {},
+): { geometries: number; materials: number; textures: number } {
+  const geometries = new Set<THREE.BufferGeometry>(extras.geometries);
+  const materials = new Set<THREE.Material>(extras.materials);
+  const textures = new Set<THREE.Texture>(extras.textures);
+
+  if (scene.background instanceof THREE.Texture) {
+    textures.add(scene.background);
+    scene.background = null;
+  }
+  if (scene.environment instanceof THREE.Texture) {
+    textures.add(scene.environment);
+    scene.environment = null;
+  }
+
+  scene.traverse((obj) => {
+    const withGeo = obj as THREE.Object3D & { geometry?: unknown };
+    if (withGeo.geometry instanceof THREE.BufferGeometry) {
+      geometries.add(withGeo.geometry);
+    }
+
+    const withMat = obj as THREE.Object3D & { material?: unknown };
+    if (Array.isArray(withMat.material)) {
+      for (const mat of withMat.material) {
+        if (mat instanceof THREE.Material) {
+          materials.add(mat);
+        }
+      }
+    } else if (withMat.material instanceof THREE.Material) {
+      materials.add(withMat.material);
+    }
+
+    if (obj instanceof THREE.Light) {
+      const shadow = (obj as THREE.Light & { shadow?: { dispose?: () => void } }).shadow;
+      shadow?.dispose?.();
+      obj.dispose();
+    }
+  });
+
+  for (const material of materials) {
+    collectMaterialTextures(material, textures);
+  }
+
+  for (const geometry of geometries) {
+    geometry.dispose();
+  }
+  for (const texture of textures) {
+    texture.dispose();
+  }
+  for (const material of materials) {
+    material.dispose();
+  }
+
+  scene.clear();
+
+  return {
+    geometries: geometries.size,
+    materials: materials.size,
+    textures: textures.size,
+  };
+}
+
+export function releaseWebGLRenderer(renderer: WebGLRendererLike): void {
+  renderer.renderLists?.dispose?.();
+  renderer.dispose();
+  try {
+    const gl = renderer.getContext?.();
+    const loseContextExt = gl?.getExtension?.('WEBGL_lose_context');
+    loseContextExt?.loseContext?.();
+  } catch {
+    // Ignore context-loss failures during teardown
+  }
+}
+
 export class BastionScene {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene: THREE.Scene;
   readonly camera: THREE.PerspectiveCamera;
+  readonly renderTier: RenderTier;
 
   private readonly container: HTMLElement;
   private readonly raycaster = new THREE.Raycaster();
@@ -149,20 +258,22 @@ export class BastionScene {
   private cameraBasePos = new THREE.Vector3(0, 15.6, 13.4);
   private cameraLookAt = new THREE.Vector3(0, -0.3, 0.45);
   private lastHighlightedPadKey: string | null = null;
+  private disposed = false;
 
-  constructor(container: HTMLElement) {
+  constructor(container: HTMLElement, renderTier: RenderTier = resolveRenderTier()) {
     this.container = container;
+    this.renderTier = renderTier;
 
     this.renderer = new THREE.WebGLRenderer({
-      antialias: true,
+      antialias: this.renderTier.antialias,
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(clampPixelRatio(window.devicePixelRatio, this.renderTier));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = this.renderTier.shadowMapType;
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
@@ -186,7 +297,7 @@ export class BastionScene {
     const sun = new THREE.DirectionalLight(0xfff1d4, 2.2);
     sun.position.set(11.5, 19.5, 10.5);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.mapSize.set(this.renderTier.shadowMapSize, this.renderTier.shadowMapSize);
     sun.shadow.camera.near = 4;
     sun.shadow.camera.far = 42;
     const shadowBound = 12.2;
@@ -1302,6 +1413,7 @@ export class BastionScene {
   }
 
   processEvents(events: readonly SimEvent[]): void {
+    if (this.disposed) return;
     for (const ev of events) {
       if (ev.type === 'tower_placed') {
         const pos = gridToWorld(ev.col, ev.row);
@@ -1377,6 +1489,7 @@ export class BastionScene {
   }
 
   syncAndRender(sim: BastionSim, rawDt: number): void {
+    if (this.disposed) return;
     const dt = Math.min(0.05, Math.max(0.001, rawDt));
     this.visualTime += dt;
 
@@ -1480,12 +1593,28 @@ export class BastionScene {
   }
 
   private disposeVisualGroup(group: THREE.Object3D): void {
+    const geometries = new Set<THREE.BufferGeometry>();
+    const materials = new Set<THREE.Material>();
     group.traverse((obj) => {
       if (!(obj instanceof THREE.Mesh)) return;
       // shockwaveGeo is shared by all rings/effects, so it must not be disposed here.
-      if (obj.geometry !== this.shockwaveGeo) obj.geometry.dispose();
-      (obj.material as THREE.Material).dispose();
+      if (obj.geometry !== this.shockwaveGeo) {
+        geometries.add(obj.geometry);
+      }
+      if (Array.isArray(obj.material)) {
+        for (const mat of obj.material) {
+          materials.add(mat);
+        }
+      } else {
+        materials.add(obj.material as THREE.Material);
+      }
     });
+    for (const geometry of geometries) {
+      geometry.dispose();
+    }
+    for (const material of materials) {
+      material.dispose();
+    }
   }
 
   private updateEnemyVisual(visual: EnemyVisual, enemy: EnemyState, dt: number): void {
@@ -1753,6 +1882,7 @@ export class BastionScene {
   }
 
   pickCellFromClient(clientX: number, clientY: number): GridCoord | null {
+    if (this.disposed) return null;
     const rect = this.renderer.domElement.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return null;
 
@@ -1768,6 +1898,7 @@ export class BastionScene {
   }
 
   resize(): void {
+    if (this.disposed) return;
     const width = Math.max(1, this.container.clientWidth || window.innerWidth);
     const height = Math.max(1, this.container.clientHeight || window.innerHeight);
     const aspect = width / height;
@@ -1781,6 +1912,46 @@ export class BastionScene {
     this.camera.far = Math.max(90, this.cameraBasePos.distanceTo(this.cameraLookAt) + 20);
     this.camera.updateProjectionMatrix();
 
+    this.renderer.setPixelRatio(clampPixelRatio(window.devicePixelRatio, this.renderTier));
     this.renderer.setSize(width, height, false);
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+
+    disposeSceneResources(this.scene, {
+      geometries: [
+        this.particleGeo,
+        this.shockwaveGeo,
+        this.beamGeo,
+        this.pulseBoltGeo,
+        this.mortarShellGeo,
+      ],
+      materials: [
+        this.pulseBoltMat,
+        this.mortarShellMat,
+        this.cursorMat,
+        this.rangeRingMat,
+        ...this.padMaterials.values(),
+      ],
+      textures: [
+        this.ringTextureCyan,
+        this.ringTextureAmber,
+        this.ringTextureFrost,
+      ],
+    });
+
+    this.towerVisuals.clear();
+    this.enemyVisuals.clear();
+    this.projectileVisuals.clear();
+    this.particles.length = 0;
+    this.shockwaves.length = 0;
+    this.beams.length = 0;
+    this.chevrons.length = 0;
+    this.padMaterials.clear();
+    this.lastHighlightedPadKey = null;
+
+    releaseWebGLRenderer(this.renderer);
   }
 }

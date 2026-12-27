@@ -1,6 +1,7 @@
 import { GameAudio } from './audio.ts';
 import { DEFAULT_GAME_CONFIG, type TowerType } from './config.ts';
 import { GameHud } from './hud.ts';
+import { createGameLifecycle } from './lifecycle.ts';
 import { BastionScene } from './scene.ts';
 import { BastionSim, type DebugSnapshot, type SimEvent } from './sim.ts';
 
@@ -136,15 +137,15 @@ function bootstrap(): void {
 
   // Pointer / Touch interaction on the 3D diorama
   const canvas = scene.renderer.domElement;
-  canvas.addEventListener('pointermove', (e: PointerEvent) => {
+  const onPointerMove = (e: PointerEvent): void => {
     if (sim.mode !== 'playing') return;
     const cell = scene.pickCellFromClient(e.clientX, e.clientY);
     if (cell) {
       sim.setCursor(cell.col, cell.row);
     }
-  });
+  };
 
-  canvas.addEventListener('pointerdown', (e: PointerEvent) => {
+  const onPointerDown = (e: PointerEvent): void => {
     audio.unlock();
     if (sim.mode === 'title') {
       sim.startGame();
@@ -157,10 +158,10 @@ function bootstrap(): void {
       sim.handlePadClick(cell.col, cell.row);
       processEvents(sim.drainEvents());
     }
-  });
+  };
 
   // Full keyboard support (WASD / Arrows / Space / Enter / 1-3 / U / X / N / F / P / Esc / R / M)
-  window.addEventListener('keydown', (e: KeyboardEvent) => {
+  const onKeyDown = (e: KeyboardEvent): void => {
     if (
       e.code === 'ArrowUp' ||
       e.code === 'ArrowDown' ||
@@ -258,30 +259,48 @@ function bootstrap(): void {
     } else if (key === 'f') {
       sim.toggleSpeed();
     }
-  });
-
-  window.addEventListener('resize', () => {
-    scene.resize();
-  });
-
-  // Render initial live diorama frame immediately
-  hud.sync(sim, audio.isMuted());
-  scene.syncAndRender(sim, 0.016);
-
-  let prevTime = performance.now();
-  const loop = (now: number): void => {
-    const dt = Math.min(0.1, Math.max(0, (now - prevTime) / 1000));
-    prevTime = now;
-
-    const events = sim.step(dt);
-    processEvents(events);
-    hud.sync(sim, audio.isMuted());
-    scene.syncAndRender(sim, dt);
-
-    window.requestAnimationFrame(loop);
   };
 
-  window.requestAnimationFrame(loop);
+  const onResize = (): void => {
+    scene.resize();
+  };
+
+  canvas.addEventListener('pointermove', onPointerMove);
+  canvas.addEventListener('pointerdown', onPointerDown);
+  window.addEventListener('keydown', onKeyDown);
+  window.addEventListener('resize', onResize);
+
+  // Render initial live diorama frame immediately when visible
+  hud.sync(sim, audio.isMuted());
+  if (!document.hidden) {
+    scene.syncAndRender(sim, 0.016);
+  }
+
+  const lifecycle = createGameLifecycle({
+    win: window,
+    doc: document,
+    canvas,
+    onTick: (dt) => {
+      const events = sim.step(dt);
+      processEvents(events);
+      hud.sync(sim, audio.isMuted());
+      scene.syncAndRender(sim, dt);
+    },
+    onContextRestored: () => {
+      scene.resize();
+    },
+    onDispose: () => {
+      canvas.removeEventListener('pointermove', onPointerMove);
+      canvas.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('resize', onResize);
+      hud.dispose();
+      audio.dispose();
+      scene.dispose();
+    },
+  });
+
+  lifecycle.start();
 }
 
 bootstrap();

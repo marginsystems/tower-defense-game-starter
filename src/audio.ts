@@ -11,6 +11,7 @@ export class GameAudio {
   private ctx: AudioContext | null = null;
   private prefs: AudioPrefs;
   private lastShotSound = 0;
+  private disposed = false;
 
   constructor() {
     this.prefs = this.loadPrefs();
@@ -66,7 +67,7 @@ export class GameAudio {
   }
 
   unlock(): void {
-    if (this.prefs.muted) return;
+    if (this.disposed || this.prefs.muted) return;
     if (!this.ctx) {
       const AudioCtor =
         window.AudioContext ||
@@ -76,6 +77,20 @@ export class GameAudio {
     }
     if (this.ctx.state === 'suspended') {
       void this.ctx.resume().catch(() => {});
+    }
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    const ctx = this.ctx;
+    this.ctx = null;
+    if (ctx && ctx.state !== 'closed') {
+      try {
+        void ctx.close().catch(() => {});
+      } catch {
+        // Ignore AudioContext close failures during teardown
+      }
     }
   }
 
@@ -145,7 +160,7 @@ export class GameAudio {
   }
 
   handleEvents(events: readonly SimEvent[]): void {
-    if (this.prefs.muted) return;
+    if (this.disposed || this.prefs.muted) return;
     const nowMs = performance.now();
 
     for (const ev of events) {
