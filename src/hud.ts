@@ -2,6 +2,11 @@ import { TOWER_DEFS, TOWER_ORDER, type TowerType } from './config.ts';
 import type { BastionSim } from './sim.ts';
 import { CAMPAIGN_WAVE_COUNT } from './waves.ts';
 
+/** A finger has no keys: on a touch screen the labels lose their key names. */
+const FINGERS =
+  typeof matchMedia === 'function' && matchMedia('(hover: none) and (pointer: coarse)').matches;
+const label = (text: string): string => (FINGERS ? text.replace(/ \[\w+\]$/, '') : text);
+
 export interface HudCallbacks {
   onStartOrPrimary: () => void;
   onRestart: () => void;
@@ -177,20 +182,20 @@ export class GameHud {
     // Next wave control
     if (sim.mode !== 'playing' || sim.waveActive) {
       this.btnNextWave.disabled = true;
-      this.btnNextWave.textContent = sim.waveActive ? `Wave ${sim.wave} Live` : 'Wave [N]';
+      this.btnNextWave.textContent = label(sim.waveActive ? `Wave ${sim.wave} Live` : 'Wave [N]');
     } else {
       this.btnNextWave.disabled = false;
       const secs = Math.max(1, Math.ceil(sim.nextWaveTimer));
-      this.btnNextWave.textContent = `Next (${secs}s) +15g [N]`;
+      this.btnNextWave.textContent = label(`Next (${secs}s) +15g [N]`);
     }
 
-    this.btnSpeed.textContent = sim.speed === 2 ? '2x [F]' : '1x [F]';
+    this.btnSpeed.textContent = label(sim.speed === 2 ? '2x [F]' : '1x [F]');
     this.btnSpeed.classList.toggle('btn-active', sim.speed === 2);
 
-    this.btnPause.textContent = sim.mode === 'paused' ? 'Resume [P]' : 'Pause [P]';
+    this.btnPause.textContent = label(sim.mode === 'paused' ? 'Resume [P]' : 'Pause [P]');
     this.btnPause.classList.toggle('btn-active', sim.mode === 'paused');
 
-    this.btnMute.textContent = muted ? 'Muted [M]' : 'Sound [M]';
+    this.btnMute.textContent = label(muted ? 'Muted [M]' : 'Sound [M]');
     this.btnMute.classList.toggle('btn-active', muted);
 
     // Tower cards
@@ -217,9 +222,9 @@ export class GameHud {
         this.btnUpgrade.textContent = 'MAX LEVEL';
       } else {
         this.btnUpgrade.disabled = sim.gold < spec.upgradeCost;
-        this.btnUpgrade.textContent = `Upgrade ${spec.upgradeCost}g [U]`;
+        this.btnUpgrade.textContent = label(`Upgrade ${spec.upgradeCost}g [U]`);
       }
-      this.btnSell.textContent = `Sell +${sim.getSellValue(selectedTower)}g [X]`;
+      this.btnSell.textContent = label(`Sell +${sim.getSellValue(selectedTower)}g [X]`);
     } else {
       this.inspectorBar.classList.add('hidden');
     }
@@ -243,33 +248,34 @@ export class GameHud {
       this.overlayEyebrow.textContent = 'Tactical Tabletop Defense';
       this.overlayTitle.textContent = sim.config.name;
       this.overlaySubtitle.textContent = sim.config.tagline;
-      this.btnPrimary.textContent = 'Deploy & Play [Space]';
+      this.btnPrimary.textContent = label('Deploy & Play [Space]');
       this.btnSecondary.style.display = 'none';
-      this.overlayTips.textContent =
-        'Click anywhere or press Space / Enter to start Wave 1 immediately';
+      this.overlayTips.textContent = FINGERS
+        ? 'Tap anywhere to start Wave 1'
+        : 'Click anywhere or press Space / Enter to start Wave 1 immediately';
     } else if (sim.mode === 'paused') {
       this.overlayEyebrow.textContent = `Wave ${sim.wave} · ${sim.waveTitle}`;
       this.overlayTitle.textContent = 'Paused';
       this.overlaySubtitle.textContent = `Score ${sim.score} pts · ${sim.gold}g available · ${sim.lives} lives remaining`;
-      this.btnPrimary.textContent = 'Resume [P]';
+      this.btnPrimary.textContent = label('Resume [P]');
       this.btnSecondary.style.display = 'inline-block';
-      this.btnSecondary.textContent = 'Restart [R]';
-      this.overlayTips.textContent = 'Press P, Esc, or Space to resume defense';
+      this.btnSecondary.textContent = label('Restart [R]');
+      this.overlayTips.textContent = FINGERS ? '' : 'Press P, Esc, or Space to resume defense';
     } else if (sim.mode === 'victory') {
       this.overlayEyebrow.textContent = 'Bastion Secured';
       this.overlayTitle.textContent = 'Victory!';
       this.overlaySubtitle.textContent = `All ${CAMPAIGN_WAVE_COUNT} waves defeated! Final Score: ${sim.score} pts (+500 victory bonus).`;
-      this.btnPrimary.textContent = 'Continue Endless [Space]';
+      this.btnPrimary.textContent = label('Continue Endless [Space]');
       this.btnSecondary.style.display = 'inline-block';
-      this.btnSecondary.textContent = 'Play Again [R]';
-      this.overlayTips.textContent = 'Press Space for Endless Wave 6+ or R to start fresh';
+      this.btnSecondary.textContent = label('Play Again [R]');
+      this.overlayTips.textContent = FINGERS ? '' : 'Press Space for Endless Wave 6+ or R to start fresh';
     } else {
       this.overlayEyebrow.textContent = `Core Crystal Breached · Wave ${sim.wave}`;
       this.overlayTitle.textContent = 'Defeat';
       this.overlaySubtitle.textContent = `Final Score: ${sim.score} pts · ${sim.kills} enemies stopped.`;
-      this.btnPrimary.textContent = 'Play Again [Space]';
+      this.btnPrimary.textContent = label('Play Again [Space]');
       this.btnSecondary.style.display = 'none';
-      this.overlayTips.textContent = 'Press Space, Enter, or R to defend the bastion again';
+      this.overlayTips.textContent = FINGERS ? '' : 'Press Space, Enter, or R to defend the bastion again';
     }
   }
 }

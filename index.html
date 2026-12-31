@@ -370,6 +370,14 @@
         color: #94a3b8;
       }
 
+      /* A finger has no keys (hud.ts takes them off the buttons) */
+      @media (hover: none) and (pointer: coarse) {
+        .hint-strip,
+        .tower-name .kbd {
+          display: none;
+        }
+      }
+
       @media (max-width: 640px) {
         .hud-layer {
           padding: 8px;
@@ -381,6 +389,9 @@
         }
         .stat-value {
           font-size: 13px;
+        }
+        .toast {
+          top: 104px; /* the two bars stand above each other here */
         }
         .tower-card {
           padding: 6px 8px;
